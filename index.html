@@ -1,0 +1,136 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Roster desk</title>
+<style>
+:root{--ink:#1f1b4b;--line:#d6d3f5}
+body{font:14px "Segoe UI",system-ui,sans-serif;background:linear-gradient(135deg,#eef2ff,#fdf2f8 50%,#ecfeff) fixed;color:var(--ink);margin:0;padding:16px}
+h1{margin:0 0 12px;padding:18px 22px;border-radius:16px;color:#fff;background:linear-gradient(90deg,#4f46e5,#c026d3,#e11d48)}
+button,select,input{font:inherit;padding:6px 12px;margin:3px;border-radius:8px;border:1px solid #a5b4fc;background:#fff;color:var(--ink)}
+button{background:#4f46e5;border-color:#4f46e5;color:#fff;cursor:pointer}button:hover{background:#c026d3}button:disabled{background:#a8a6bd;border-color:#a8a6bd;cursor:not-allowed}
+:focus-visible{outline:3px solid #f59e0b}
+.scroll{overflow:auto;max-height:65vh;background:#fff;border-radius:12px;border:2px solid #a5b4fc}
+table{border-collapse:collapse}td,th{border:1px solid var(--line);padding:4px 7px;text-align:center;white-space:nowrap}
+thead th{position:sticky;top:0;background:#312e81;color:#fff;z-index:2}tbody th{position:sticky;left:0;background:#ede9fe;text-align:left}
+.W{background:#bbf7d0}.O{background:#bae6fd}.H{background:#fbcfe8}.L{background:#fde68a}.C{background:#fdba74}.B{background:#99f6e4;font-weight:700}.-{background:#e5e7eb}.bad{background:#dc2626;color:#fff}td[data-e]{cursor:pointer}
+h2{color:#9d174d}li{margin:4px 0}
+</style>
+<h1>Roster desk</h1>
+<nav><button data-tab="roster">Roster</button><button data-tab="setup">Setup</button></nav><main id="app"></main>
+<script>
+const KEY='roster-v1',DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+function seed(){
+ const n='Aarav Diya Vivaan Anaya Aditya Isha Arjun Meera Kabir Sara Rohan Tara Ishaan Nisha Dev Pooja Karan Riya Sahil Neha Yash Kavya Manav Sneha Om Priya Neil Zoya Harsh Aisha'.split(' ');
+ const d={month:'2027-01',maxCover:2,employees:n.map((name,i)=>({id:'E'+(i+1),name,pod:'Pod '+'ABCDE'[i%5],lead:i<5?'yes':'',pref:i%4?'':String(i%7)})),processes:[],assign:[],holidays:[{date:'2027-01-01'},{date:'2027-01-26'}],leaves:[{emp:'E8',date:'2027-01-12',type:'L'},{emp:'E13',date:'2027-01-19',type:'C'}],edits:{},published:null};
+ const T=['CS','ACC','NDR','Retention'];
+ const add=(brand,name,cal,emps,min=1)=>{const id='P'+(d.processes.length+1);d.processes.push({id,brand,name,cal,min,sunMin:min,shift:'Day'});emps.forEach(e=>d.assign.push({emp:'E'+e,proc:id}))};
+ for(let b=1;b<=20;b++){const e=b>18?b-18:b,cal=['365','noPH','noSunPH'][b%3];add('Brand '+b,'CS',cal,[e]);add('Brand '+b,T[1+b%3],cal,[e])}
+ add('Nova','CS','365',[19]);add('Nova','ACC','noPH',[20]);add('Nova','NDR','noSunPH',[21]);
+ add('Luma','CS','365',[22,23],1);add('Luma','Retention','noPH',[24]);
+ add('Kite','CS','365',[25]);add('Kite','NDR','365',[26]);
+ add('Peak','ACC','noPH',[27,28],2);add('Peak','CS','365',[28]);
+ add('Sage','CS','365',[29]);add('Sage','ACC','noSunPH',[30]);
+ return d;
+}
+let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch{}S=S||seed();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}};
+
+function solve(S){
+ const [y,m]=S.month.split('-').map(Number),N=new Date(Date.UTC(y,m,0)).getUTCDate();
+ const hol=new Set(S.holidays.map(h=>h.date)),E=S.employees,P=S.processes;
+ const mine=Object.fromEntries(E.map(e=>[e.id,P.filter(p=>S.assign.some(a=>a.emp===e.id&&a.proc===p.id))]));
+ const open=(p,dow,date)=>p.cal==='365'||(!hol.has(date)&&(p.cal!=='noSunPH'||dow!==0));
+ // Weekly off: avoid brand-mates' days, then balance the team; preference breaks ties.
+ const off={},load=[0,0,0,0,0,0,0];
+ for(const e of E){
+  const ps=mine[e.id];
+  if(ps.length&&ps.every(p=>p.cal==='noSunPH')){off[e.id]=0;load[0]++;continue}
+  const brands=new Set(ps.map(p=>p.brand));
+  const mates=E.filter(x=>x.id!==e.id&&x.id in off&&mine[x.id].some(p=>brands.has(p.brand))).map(x=>off[x.id]);
+  const cost=d=>mates.filter(x=>x===d).length*100+load[d]*2-(e.pref===String(d)?5:0);
+  off[e.id]=[0,1,2,3,4,5,6].sort((a,b)=>cost(a)-cost(b))[0];load[off[e.id]]++;
+ }
+ const grid={},issues=[],cover={},notes=[];
+ E.forEach(e=>grid[e.id]=[]);
+ for(let i=0;i<N;i++){
+  const date=`${S.month}-${String(i+1).padStart(2,'0')}`,dow=new Date(date).getUTCDay();
+  for(const e of E){
+   const ed=S.edits[e.id+date],lv=S.leaves.find(l=>l.emp===e.id&&l.date===date);
+   grid[e.id][i]=ed||(lv?lv.type:off[e.id]===dow?'O':mine[e.id].length&&!mine[e.id].some(p=>open(p,dow,date))?'H':'W');
+   if(ed==='W'&&lv)issues.push({date,text:`${e.name} is marked working despite approved leave`});
+  }
+  const extra={};
+  const on=(e,p)=>grid[e.id][i]==='W'&&mine[e.id].includes(p);
+  for(const p of P){
+   if(!open(p,dow,date))continue;
+   const need=+(dow===0?p.sunMin:p.min);
+   let have=E.filter(e=>on(e,p)).length;
+   while(have<need){
+    const c=E.filter(e=>grid[e.id][i]==='W'&&!mine[e.id].includes(p)&&!(cover[p.id+date]||[]).includes(e.id)&&(extra[e.id]||0)<S.maxCover&&mine[e.id].some(q=>q.name===p.name&&q.shift===p.shift))
+     .sort((a,b)=>(extra[a.id]||0)-(extra[b.id]||0)||mine[a.id].length-mine[b.id].length)[0];
+    if(!c)break;
+    extra[c.id]=(extra[c.id]||0)+1;(cover[p.id+date]=cover[p.id+date]||[]).push(c.id);have++;
+    notes.push({date,emp:c.id,text:`${p.brand} ${p.name}`});
+   }
+   if(have<need){
+    const call=E.find(e=>['O','H'].includes(grid[e.id][i])&&mine[e.id].some(q=>q.name===p.name));
+    issues.push({date,pid:p.id,text:`${p.brand} ${p.name}: ${have} of ${need} staffed`,call});
+   }
+  }
+  for(const e of E)if(grid[e.id][i]==='W'&&new Set(mine[e.id].map(p=>p.shift)).size>1)issues.push({date,text:`${e.name} has overlapping Day and Evening work`});
+ }
+ const warns=[];
+ for(const e of E){
+  let run=0;grid[e.id].forEach((s,i)=>{run=s==='W'?run+1:0;if(run===7)issues.push({date:`${S.month}-${String(i+1).padStart(2,'0')}`,text:`${e.name} works 7 days in a row`})});
+  if(!mine[e.id].length)warns.push(`${e.name} has no assignment`);
+  if(e.pref!==''&&+e.pref!==off[e.id])warns.push(`${e.name} prefers ${DAYS[e.pref]} off, given ${DAYS[off[e.id]]}`);
+ }
+ return {N,grid,issues,warns,cover,notes,mine,open,off};
+}
+
+let tab='roster',view='Company',pick='';
+const esc=v=>String(v??'').replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
+const opts=(list,sel)=>list.map(([v,t])=>`<option value="${esc(v)}" ${v===sel?'selected':''}>${esc(t)}</option>`).join('');
+const uniq=a=>[...new Set(a)];
+const COLS={employees:['id','name','pod','lead','pref'],processes:['id','brand','name','cal','min','sunMin','shift'],assign:['emp','proc'],leaves:['emp','date','type'],holidays:['date']};
+function draw(){
+ const app=document.getElementById('app');
+ if(tab==='setup'){
+  app.innerHTML=`<p>cal: 365, noPH or noSunPH. type: L (leave) or C (comp-off). pref: 0 (Sun) to 6 (Sat), or blank. Shift: Day or Evening.</p><label>Covers allowed per person per day <input id="max" type="number" min="0" value="${esc(S.maxCover)}"></label> <button data-act="reset">Restore sample data</button>`+Object.entries(COLS).map(([k,c])=>`<details><summary>${k} (${S[k].length})</summary><button data-add="${k}">Add row</button><div class="scroll"><table><tr>${c.map(x=>`<th>${x}</th>`).join('')}<th></th></tr>${S[k].map((r,i)=>`<tr>${c.map(x=>`<td><input size="10" data-k="${k}" data-i="${i}" data-f="${x}" value="${esc(r[x])}"></td>`).join('')}<td><button data-del="${k}" data-i="${i}">Remove</button></td></tr>`).join('')}</table></div></details>`).join('');
+  return;
+ }
+ const R=solve(S),E=S.employees,P=S.processes;
+ const lists={Company:[],Pod:uniq(E.map(e=>e.pod)),Brand:uniq(P.map(p=>p.brand)),Process:uniq(P.map(p=>p.name)),Employee:E.map(e=>e.name)};
+ if(!lists[view].includes(pick))pick=lists[view][0]||'';
+ const procs=view==='Brand'?P.filter(p=>p.brand===pick):view==='Process'?P.filter(p=>p.name===pick):[];
+ const rows=E.filter(e=>view==='Company'||(view==='Pod'&&e.pod===pick)||(view==='Employee'&&e.name===pick)||procs.some(p=>R.mine[e.id].includes(p)||Object.entries(R.cover).some(([k,v])=>k.startsWith(p.id+S.month)&&v.includes(e.id))));
+ const dates=[...Array(R.N)].map((_,i)=>`${S.month}-${String(i+1).padStart(2,'0')}`);
+ const body=rows.map(e=>`<tr><th>${esc(e.name)}${e.lead?' (lead)':''}<br><small>${esc(e.pod)}</small></th>${dates.map((d,i)=>{const c=R.notes.filter(n=>n.emp===e.id&&n.date===d),s=R.grid[e.id][i];return `<td class="${c.length&&s==='W'?'B':s}" data-e="${esc(e.id)}" data-d="${d}" title="${esc(c.map(n=>'Covering '+n.text).join(', '))}">${s}${c.length?'+'+c.length:''}${S.edits[e.id+d]?'*':''}</td>`}).join('')}</tr>`).join('');
+ const coverage=procs.map(p=>`<tr><th>${esc(p.brand)} ${esc(p.name)}</th>${dates.map(d=>{if(!R.open(p,new Date(d).getUTCDay(),d))return '<td class="-">-</td>';const k=E.filter((e)=>R.grid[e.id][+d.slice(8)-1]==='W'&&R.mine[e.id].includes(p)).length+(R.cover[p.id+d]||[]).length;return `<td class="${R.issues.some(x=>x.pid===p.id&&x.date===d)?'bad':''}">${k}</td>`}).join('')}</tr>`).join('');
+ const changed=S.published?.month===S.month?E.reduce((n,e)=>n+R.grid[e.id].filter((s,i)=>s!==S.published.grid[e.id]?.[i]).length,0):null;
+ app.innerHTML=`<input type="month" id="month" value="${S.month}"><select id="view">${opts(Object.keys(lists).map(x=>[x,x]),view)}</select>${view==='Company'?'':`<select id="pick">${opts(lists[view].map(x=>[x,x]),pick)}</select>`}<button data-act="publish" ${R.issues.length?'disabled':''}>Publish roster</button><button data-act="csv">Export CSV</button><button data-act="clear">Clear manual edits</button>
+ <p><b>${R.issues.length} conflicts to fix</b>, ${R.warns.length} preference or setup warnings. ${changed===null?'Not published.':changed+' cells changed since publishing.'}</p>
+ <p>${[['W','working'],['O','weekly off'],['H','holiday'],['L','leave'],['C','comp-off'],['B','covering (+n, hover for which)']].map(([c,t])=>`<span class="${c}" style="display:inline-block;padding:3px 10px;margin:2px;border-radius:12px">${t}</span>`).join('')} * means edited. Click a cell to change it.</p>
+ <div class="scroll"><table><thead><tr><th>Name</th>${dates.map(d=>`<th>${+d.slice(8)}<br>${DAYS[new Date(d).getUTCDay()]}</th>`).join('')}</tr></thead><tbody>${coverage}${body}</tbody></table></div>
+ <h2>Conflicts</h2><ul>${R.issues.map(x=>`<li>${x.date}: ${esc(x.text)}. ${x.call?`<button data-e="${esc(x.call.id)}" data-d="${x.date}" data-set="W">Call in ${esc(x.call.name)} (give a comp-off)</button>`:x.pid?'No trained person is free. Add a backup or lower the minimum.':''}</li>`).join('')||'<li>None. This roster can be published.</li>'}</ul>
+ <details><summary>Warnings</summary><ul>${R.warns.map(w=>`<li>${esc(w)}</li>`).join('')}</ul></details>`;
+}
+document.addEventListener('click',ev=>{
+ const t=ev.target.closest('button,td[data-e]');if(!t)return;const a=t.dataset;
+ if(a.tab)tab=a.tab;
+ else if(a.e){const k=a.e+a.d,order=[undefined,'W','O','L','C'],v=a.set||order[(order.indexOf(S.edits[k])+1)%5];v?S.edits[k]=v:delete S.edits[k]}
+ else if(a.add)S[a.add].push({});
+ else if(a.del)S[a.del].splice(a.i,1);
+ else if(a.act==='reset'){if(!t.dataset.sure){t.dataset.sure=1;t.textContent='Click again to erase your data';return}S=seed()}
+ else if(a.act==='clear')S.edits={};
+ else if(a.act==='publish')S.published={month:S.month,grid:solve(S).grid};
+ else if(a.act==='csv'){const R=solve(S),q=v=>'"'+String(v).replace(/^[=+@-]/,"'$&").replace(/"/g,'""')+'"';
+  const csv=[['Employee','Pod',...Array.from({length:R.N},(_,i)=>i+1)],...S.employees.map(e=>[e.name,e.pod,...R.grid[e.id]])].map(r=>r.map(q).join(',')).join('\n');
+  const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));l.download=`roster-${S.month}.csv`;l.click();return}
+ save();draw();
+});
+document.addEventListener('change',ev=>{
+ const t=ev.target,a=t.dataset;
+ if(t.id==='view')view=t.value;else if(t.id==='pick')pick=t.value;else if(t.id==='month'){if(t.value)S.month=t.value}
+ else if(t.id==='max')S.maxCover=+t.value;else if(a.k)S[a.k][a.i][a.f]=t.value.trim();
+ save();if(tab==='roster')draw();
+});
+draw();
+</script>
